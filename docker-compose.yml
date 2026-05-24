@@ -1,0 +1,105 @@
+# ============================================================
+# docker-compose.yml – Orchestration de l'application IMC
+#
+# Services :
+#   mysql    → Base de données MySQL 8.0
+#   backend  → API REST Node.js/Express (port 3001 interne)
+#   frontend → Application React servie par Nginx (port 80 interne)
+#   nginx    → Reverse proxy (port 80 exposé publiquement)
+#
+# Démarrage : docker compose up --build
+# Arrêt     : docker compose down
+# Arrêt+DB  : docker compose down -v
+# ============================================================
+
+version: "3.9"
+
+services:
+
+  # ── Base de données MySQL 8.0 ─────────────────────────────
+  mysql:
+    image: mysql:8.0
+    container_name: imc_mysql
+    restart: unless-stopped
+    environment:
+      MYSQL_ROOT_PASSWORD: root_password_2026
+      MYSQL_DATABASE: imc_db
+      MYSQL_USER: imc_user
+      MYSQL_PASSWORD: imc_password_2026
+    volumes:
+      - mysql_data:/var/lib/mysql
+      # FIX: monter le DOSSIER et non le fichier (évite l'erreur batch_readline sur Windows/WSL2)
+      - ./mysql-init:/docker-entrypoint-initdb.d:ro
+    ports:
+      - "3306:3306"
+    networks:
+      - imc_network
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-u", "imc_user", "-pimc_password_2026"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  # ── API Backend Node.js/Express ───────────────────────────
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: imc_backend
+    restart: unless-stopped
+    env_file: ./backend/.env
+    environment:
+      DB_HOST: mysql
+      DB_PORT: 3306
+      DB_USER: imc_user
+      DB_PASSWORD: imc_password_2026
+      DB_NAME: imc_db
+      NODE_ENV: production
+    depends_on:
+      mysql:
+        condition: service_healthy
+    networks:
+      - imc_network
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:3001/api/health || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+
+  # ── Frontend React ────────────────────────────────────────
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    container_name: imc_frontend
+    restart: unless-stopped
+    depends_on:
+      - backend
+    networks:
+      - imc_network
+
+  # ── Reverse Proxy Nginx ───────────────────────────────────
+  nginx:
+    image: nginx:alpine
+    container_name: imc_nginx
+    restart: unless-stopped
+    ports:
+      - "80:80"
+    volumes:
+      - ./nginx/default.conf:/etc/nginx/conf.d/default.conf:ro
+    depends_on:
+      - frontend
+      - backend
+    networks:
+      - imc_network
+
+# ── Volumes persistants ───────────────────────────────────────
+volumes:
+  mysql_data:
+    name: imc_mysql_data
+
+# ── Réseau interne Docker ─────────────────────────────────────
+networks:
+  imc_network:
+    name: imc_network
+    driver: bridge
