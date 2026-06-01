@@ -2,6 +2,10 @@
 -- Script d'initialisation de la base de données IMC
 -- ============================================================
 
+-- FIX: forcer l'encodage UTF-8 du client pour l'import (sinon les
+-- accents des données de démo sont stockés en mojibake — ex. « DÃ©nutrition »).
+SET NAMES utf8mb4;
+
 CREATE DATABASE IF NOT EXISTS imc_db
   CHARACTER SET utf8mb4
   COLLATE utf8mb4_unicode_ci;
